@@ -1,8 +1,4 @@
-#!/usr/bin/env python
-# coding: utf-8
-
-# In[1]:
-
+"""Two-hidden-layer MLPs for Fashion-MNIST."""
 
 import torch
 import torch.nn as nn
@@ -92,10 +88,3 @@ class BatchNormMLP(nn.Module):
         x = self.layer3(x)
 
         return x
-
-
-# In[ ]:
-
-
-
-

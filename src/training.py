@@ -1,207 +1,67 @@
-#!/usr/bin/env python
-# coding: utf-8
-
-# In[1]:
-
+"""Evaluation and the manual Adam update used in the final comparison."""
 
 import torch
 
 
+@torch.no_grad()
 def evaluate(model, data_loader, criterion):
+    """Return mean classification loss and accuracy with dropout disabled."""
     model.eval()
-
-    total_loss = 0
-    total_correct = 0
-    total_examples = 0
-
-    with torch.no_grad():
-        for images, labels in data_loader:
-            outputs = model(images)
-            loss = criterion(outputs, labels)
-
-            batch_size = len(images)
-
-            total_loss += loss.item() * batch_size
-
-            predictions = outputs.argmax(dim=1)
-            total_correct += (predictions == labels).sum().item()
-            total_examples += batch_size
-
-    average_loss = total_loss / total_examples
-    accuracy = total_correct / total_examples
-
-    return average_loss, accuracy
-
-
-# In[2]:
+    total_loss = total_correct = total_examples = 0
+    for images, labels in data_loader:
+        outputs = model(images)
+        total_loss += criterion(outputs, labels).item() * len(images)
+        total_correct += (outputs.argmax(dim=1) == labels).sum().item()
+        total_examples += len(images)
+    return total_loss / total_examples, total_correct / total_examples
 
 
 def train_one_epoch_adam(
-    model,
-    data_loader,
-    criterion,
-    learning_rate,
-    first_moments,
-    second_moments,
-    beta1,
-    beta2,
-    epsilon,
-    step
+    model, data_loader, criterion, learning_rate, first_moments, second_moments,
+    beta1, beta2, epsilon, step, l2_lambda=0.0,
 ):
+    """Update moments in place and carry the mini-batch count across epochs."""
     model.train()
-
-    total_loss = 0
-    total_correct = 0
-    total_examples = 0
+    total_loss = total_correct = total_examples = 0
 
     for images, labels in data_loader:
-
         outputs = model(images)
-        loss = criterion(outputs, labels)
-
+        data_loss = criterion(outputs, labels)
+        loss = data_loss
+        if l2_lambda:
+            # Penalize weights only. The penalty is part of the gradient Adam sees.
+            penalty = sum(
+                p.pow(2).sum() for name, p in model.named_parameters() if "weight" in name
+            )
+            loss = data_loss + (l2_lambda / 2) * penalty
         loss.backward()
 
         step += 1
-
         with torch.no_grad():
-            for parameter, first_moment, second_moment in zip(
-                model.parameters(),
-                first_moments,
-                second_moments
-            ):
+            for parameter, m, v in zip(model.parameters(), first_moments, second_moments):
+                grad = parameter.grad
+                m.mul_(beta1).add_((1 - beta1) * grad)
+                v.mul_(beta2).add_((1 - beta2) * grad.pow(2))
 
-                first_moment.mul_(beta1)
-                first_moment.add_(
-                    (1 - beta1) * parameter.grad
-                )
+                m_hat = m / (1 - beta1 ** step)
+                v_hat = v / (1 - beta2 ** step)
+                parameter -= learning_rate * m_hat / (torch.sqrt(v_hat) + epsilon)
+                grad.zero_()
 
-                second_moment.mul_(beta2)
-                second_moment.add_(
-                    (1 - beta2) * parameter.grad.pow(2)
-                )
+        # Report cross-entropy on the same scale for all models.
+        total_loss += data_loss.item() * len(images)
+        total_correct += (outputs.argmax(dim=1) == labels).sum().item()
+        total_examples += len(images)
 
-                first_moment_corrected = (
-                    first_moment / (1 - beta1 ** step)
-                )
-
-                second_moment_corrected = (
-                    second_moment / (1 - beta2 ** step)
-                )
-
-                parameter -= (
-                    learning_rate
-                    * first_moment_corrected
-                    / (
-                        torch.sqrt(second_moment_corrected)
-                        + epsilon
-                    )
-                )
-
-        for parameter in model.parameters():
-            parameter.grad.zero_()
-
-        batch_size = len(images)
-
-        total_loss += loss.item() * batch_size
-
-        predictions = outputs.argmax(dim=1)
-        total_correct += (
-            predictions == labels
-        ).sum().item()
-
-        total_examples += batch_size
-
-    average_loss = total_loss / total_examples
-    accuracy = total_correct / total_examples
-
-    return average_loss, accuracy, step
-
-
-# In[ ]:
+    return total_loss / total_examples, total_correct / total_examples, step
 
 
 def train_one_epoch_adam_l2(
-    model,
-    data_loader,
-    criterion,
-    learning_rate,
-    first_moments,
-    second_moments,
-    beta1,
-    beta2,
-    epsilon,
-    step,
-    l2_lambda
+    model, data_loader, criterion, learning_rate, first_moments, second_moments,
+    beta1, beta2, epsilon, step, l2_lambda,
 ):
-    model.train()
-
-    total_loss = 0
-    total_correct = 0
-    total_examples = 0
-
-    for images, labels in data_loader:
-
-        outputs = model(images)
-        data_loss = criterion(outputs, labels)
-        l2_penalty = 0
-        for name, parameter in model.named_parameters():
-            if "weight" in name:
-                l2_penalty += parameter.pow(2).sum()
-        regularized_loss = data_loss + (l2_lambda)/2 * l2_penalty
-        regularized_loss.backward()
-
-        step += 1
-
-        with torch.no_grad():
-            for parameter, first_moment, second_moment in zip(
-                model.parameters(),
-                first_moments,
-                second_moments
-            ):
-
-                first_moment.mul_(beta1)
-                first_moment.add_(
-                    (1 - beta1) * parameter.grad
-                )
-
-                second_moment.mul_(beta2)
-                second_moment.add_(
-                    (1 - beta2) * parameter.grad.pow(2)
-                )
-
-                first_moment_corrected = (
-                    first_moment / (1 - beta1 ** step)
-                )
-
-                second_moment_corrected = (
-                    second_moment / (1 - beta2 ** step)
-                )
-
-                parameter -= (
-                    learning_rate
-                    * first_moment_corrected
-                    / (
-                        torch.sqrt(second_moment_corrected)
-                        + epsilon
-                    )
-                )
-
-        for parameter in model.parameters():
-            parameter.grad.zero_()
-
-        batch_size = len(images)
-
-        total_loss += data_loss.item() * batch_size
-
-        predictions = outputs.argmax(dim=1)
-        total_correct += (
-            predictions == labels
-        ).sum().item()
-
-        total_examples += batch_size
-
-    average_loss = total_loss / total_examples
-    accuracy = total_correct / total_examples
-
-    return average_loss, accuracy, step
-
+    """Keep the L2 call signature used in the notebooks."""
+    return train_one_epoch_adam(
+        model, data_loader, criterion, learning_rate, first_moments, second_moments,
+        beta1, beta2, epsilon, step, l2_lambda=l2_lambda,
+    )

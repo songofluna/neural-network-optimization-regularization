@@ -1,87 +1,30 @@
-#!/usr/bin/env python
-# coding: utf-8
+"""Fashion-MNIST loaders for training and evaluating the MLPs."""
 
-# In[1]:
-
+from pathlib import Path
 
 import torch
-
-from torchvision import datasets, transforms
 from torch.utils.data import DataLoader, random_split
+from torchvision import datasets, transforms
+
+DATA_DIR = Path(__file__).resolve().parents[1] / "data"
 
 
-# In[2]:
-
-
-def get_fashion_mnist_loaders(
-    data_dir="../data",
-    batch_size=128,
-    seed=42
-):
-    # 1. transform 정의
+def get_fashion_mnist_loaders(data_dir=DATA_DIR, batch_size=128, seed=42):
+    """Return a shuffled training loader and fixed train, dev and test loaders."""
     transform = transforms.ToTensor()
-    # 2. FashionMNIST 전체 training dataset 다운로드
-    #    train=True
     train_full = datasets.FashionMNIST(
-    root=data_dir,
-    train=True,
-    download=True,
-    transform=transform
+        root=data_dir, train=True, download=True, transform=transform
     )
-
-    # 3. test dataset 다운로드
-    #    train=False
-    test_dataset = datasets.FashionMNIST(
-    root=data_dir,
-    train=False,
-    download=True,
-    transform=transform
+    test = datasets.FashionMNIST(
+        root=data_dir, train=False, download=True, transform=transform
     )
-    # 4. generator를 seed로 고정
-    split_generator = torch.Generator().manual_seed(seed)
-    # 5. 60000개를
-    #    train 50000 / dev 10000으로 random_split
-    train_dataset, dev_dataset = random_split(
-    train_full,
-    [50000, 10000],
-    generator=split_generator
+    train, dev = random_split(
+        train_full, [50_000, 10_000], generator=torch.Generator().manual_seed(seed)
     )
-    
-    train_loader = DataLoader(
-    train_dataset,
-    batch_size=batch_size,
-    shuffle=True
-    )
-
-    train_eval_loader = DataLoader(
-    train_dataset,
-    batch_size=50000,
-    shuffle=False
-    )
-
-    dev_loader = DataLoader(
-    dev_dataset,
-    batch_size=10000,
-    shuffle=False
-    )
-
-    test_loader = DataLoader(
-    test_dataset,
-    batch_size=10000,
-    shuffle=False
-    )
-    
 
     return (
-        train_loader,
-        train_eval_loader,
-        dev_loader,
-        test_loader
+        DataLoader(train, batch_size=batch_size, shuffle=True),
+        DataLoader(train, batch_size=len(train), shuffle=False),
+        DataLoader(dev, batch_size=len(dev), shuffle=False),
+        DataLoader(test, batch_size=len(test), shuffle=False),
     )
-
-
-# In[ ]:
-
-
-
-
